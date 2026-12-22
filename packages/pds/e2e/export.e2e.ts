@@ -86,8 +86,7 @@ describe("CAR Export", () => {
 		});
 	});
 
-	describe.skip("getLatestCommit", () => {
-		// TODO: Implement com.atproto.sync.getLatestCommit endpoint
+	describe("getLatestCommit", () => {
 		it("returns latest commit info", async () => {
 			const result = await agent.com.atproto.sync.getLatestCommit({
 				did: TEST_DID,

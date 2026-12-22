@@ -102,8 +102,10 @@ export async function listRepos(
 	c: Context<AppEnv>,
 	accountDO: DurableObjectStub<AccountDurableObject>,
 ): Promise<Response> {
-	// Single-user PDS - just return our one repo
-	const data = await accountDO.repo().getStatus();
+	const [data, active] = await Promise.all([
+		accountDO.repo().getStatus(),
+		accountDO.repo().getActive(),
+	]);
 
 	return c.json({
 		repos: [
@@ -111,7 +113,8 @@ export async function listRepos(
 				did: data.did,
 				head: data.head,
 				rev: data.rev,
-				active: true,
+				active,
+				...(!active && { status: "deactivated" }),
 			},
 		],
 	});

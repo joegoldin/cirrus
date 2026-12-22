@@ -1787,6 +1787,14 @@ describe("XRPC Endpoints", () => {
 			});
 			expect(data.rev).toBeUndefined();
 
+			const listing = await worker.fetch(
+				new Request("http://pds.test/xrpc/com.atproto.sync.listRepos"),
+				env,
+			);
+			expect(await listing.json()).toMatchObject({
+				repos: [{ did: env.DID, active: false, status: "deactivated" }],
+			});
+
 			await worker.fetch(
 				new Request("http://pds.test/xrpc/com.atproto.server.activateAccount", {
 					method: "POST",
