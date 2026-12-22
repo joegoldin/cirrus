@@ -12,6 +12,7 @@ const pds = vi.hoisted(() => ({
 	missing: [] as string[],
 	recordsPerBlob: 1,
 	uploadBlob: vi.fn(),
+	getPreferences: vi.fn(async () => []),
 }));
 
 vi.mock("@clack/prompts", () => ({
@@ -74,11 +75,9 @@ vi.mock("../../src/cli/utils/pds-client.js", () => ({
 			return null;
 		}
 		async createSession() {
-			return { accessJwt: "jwt" };
+			return { accessJwt: "jwt", did: DID };
 		}
-		async getPreferences() {
-			return [];
-		}
+		getPreferences = pds.getPreferences;
 		async listMissingBlobs() {
 			return {
 				blobs: pds.missing.flatMap((cid) =>
@@ -145,11 +144,10 @@ describe("pds migrate", () => {
 		pds.missing = ["bafy1", "bafy2", "bafy3"];
 		pds.uploadBlob.mockRejectedValueOnce(new Error("upload failed"));
 
-		await runCommand(migrateCommand, { rawArgs: [] });
-
-		expect(p.log.warn).toHaveBeenCalledWith(
-			"Migration partially complete. 1 images remaining.",
+		await expect(runCommand(migrateCommand, { rawArgs: [] })).rejects.toThrow(
+			/missing blobs: 1/,
 		);
+		expect(p.log.success).not.toHaveBeenCalledWith("All packed and moved!");
 	});
 
 	it("transfers a blob shared by several records once", async () => {
@@ -161,12 +159,21 @@ describe("pds migrate", () => {
 		expect(pds.uploadBlob).toHaveBeenCalledTimes(2);
 	});
 
-	it("has nothing to do when no migrated blobs are missing", async () => {
+	it("stops on a preference failure even when all media is present", async () => {
+		pds.missing = [];
+		pds.getPreferences.mockRejectedValueOnce(new Error("unavailable"));
+		await expect(runCommand(migrateCommand, { rawArgs: [] })).rejects.toThrow(
+			/before changing your identity/,
+		);
+		expect(p.log.success).not.toHaveBeenCalledWith("All packed and moved!");
+	});
+	it("rechecks preferences when no migrated blobs are missing", async () => {
 		pds.missing = [];
 
 		await runCommand(migrateCommand, { rawArgs: [] });
 
-		expect(p.log.success).toHaveBeenCalledWith("Everything looks good!");
+		expect(pds.getPreferences).toHaveBeenCalled();
+		expect(p.log.success).toHaveBeenCalledWith("All packed and moved!");
 		expect(pds.uploadBlob).not.toHaveBeenCalled();
 	});
 });

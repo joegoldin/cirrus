@@ -269,13 +269,7 @@ export async function getAuthenticationOptions(
 		allowCredentials: passkeys.map((pk) => ({
 			id: pk.credentialId,
 			// Allow any transport type for maximum compatibility
-			transports: [
-				"internal",
-				"hybrid",
-				"usb",
-				"ble",
-				"nfc",
-			] as AuthenticatorTransport[],
+			transports: ["internal", "hybrid", "usb", "ble", "nfc"],
 		})),
 	});
 

@@ -59,7 +59,7 @@ export class AccountDurableObject extends DurableObject<PDSEnv> {
 					this.env.INITIAL_ACTIVE === "true" ||
 					this.env.INITIAL_ACTIVE === "1";
 
-				this.storage = new SqliteRepoStorage(this.ctx.storage.sql);
+				this.storage = new SqliteRepoStorage(this.ctx.storage);
 				this.storage.initSchema(initialActive);
 				this.accountStore = new AccountStore(this.ctx.storage.sql);
 				this.accountStore.initSchema();

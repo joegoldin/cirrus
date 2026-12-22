@@ -51,8 +51,7 @@ const recordSchemas: Record<string, AnyRecordSchema> = {
 	"app.bsky.graph.list": AppBskyGraphList.mainSchema as AnyRecordSchema,
 	"app.bsky.graph.listblock":
 		AppBskyGraphListblock.mainSchema as AnyRecordSchema,
-	"app.bsky.graph.listitem":
-		AppBskyGraphListitem.mainSchema as AnyRecordSchema,
+	"app.bsky.graph.listitem": AppBskyGraphListitem.mainSchema as AnyRecordSchema,
 	"app.bsky.graph.starterpack":
 		AppBskyGraphStarterpack.mainSchema as AnyRecordSchema,
 	"app.bsky.graph.verification":
@@ -207,7 +206,8 @@ function rejectLegacyBlobRefs(value: unknown): void {
 			for (const item of current) stack.push(item);
 			continue;
 		}
-		if (isLegacyBlobRef(current)) {
+		// Reject legacy shapes even when the CID codec is not valid for new blobs.
+		if (isLegacyBlobRef(current, { strict: false })) {
 			throw new InvalidRecordError(
 				`Legacy blobs are not allowed (${(current as { cid: string }).cid})`,
 			);

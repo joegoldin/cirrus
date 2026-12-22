@@ -103,7 +103,7 @@ export async function validateMigrationToken(
 		const signatureBytes = base64url.decode(signatureB64);
 		const isValid = await hmacVerify(
 			payloadB64,
-			signatureBytes.buffer,
+			signatureBytes.slice().buffer,
 			jwtSecret,
 		);
 		if (!isValid) {

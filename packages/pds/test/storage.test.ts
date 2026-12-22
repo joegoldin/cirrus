@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { env, runInDurableObject } from "./helpers";
-import { CID } from "@atproto/lex-data";
-import { encode, cidForCbor, type LexValue } from "@atproto/lex-cbor";
+import { type Cid, cidForCbor } from "@atproto/lex-data";
+import { encode, type LexValue } from "@atproto/lex-cbor";
 import { BlockMap, CidSet } from "@atproto/repo";
 import { AccountDurableObject } from "../src/account-do";
 import { SqliteRepoStorage } from "../src/repo/storage";
@@ -11,7 +11,7 @@ import { REFRESH_TOKEN_TTL } from "@getcirrus/oauth-provider";
 // Helper to create a CID from data
 async function createCid(
 	data: LexValue,
-): Promise<{ cid: CID; bytes: Uint8Array }> {
+): Promise<{ cid: Cid; bytes: Uint8Array }> {
 	const bytes = encode(data);
 	const cid = await cidForCbor(bytes);
 	return { cid, bytes };

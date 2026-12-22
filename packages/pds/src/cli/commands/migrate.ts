@@ -327,11 +327,9 @@ export const migrateCommand = defineCommand({
 				process.exit(0);
 			}
 		} else {
-			// Already complete
-			p.log.success("Everything looks good!");
-			showNextSteps(pm, pdsDisplayName);
-			p.outro("Welcome to your new home in the Atmosphere! 🦋");
-			return;
+			p.log.info(
+				"All blobs present. Checking private preferences before cutover.",
+			);
 		}
 
 		const password = await p.password({
@@ -346,6 +344,7 @@ export const migrateCommand = defineCommand({
 		spinner.start(`Logging in to ${pdsDisplayName}...`);
 		try {
 			const session = await sourceClient.createSession(did, password);
+			if (session.did !== did) throw new Error("Wrong source account");
 			sourceClient.setAuthToken(session.accessJwt);
 			spinner.stop("Authenticated successfully");
 		} catch (err) {
@@ -403,9 +402,9 @@ export const migrateCommand = defineCommand({
 			} else {
 				spinner.stop("No preferences to migrate");
 			}
-		} catch (err) {
-			// Non-fatal - preferences might not be accessible or supported
-			spinner.stop("Skipped preferences (not available)");
+		} catch {
+			spinner.stop("Preference migration failed");
+			throw new Error("Run pds migrate again before changing your identity.");
 		}
 
 		spinner.start("Counting images to transfer...");
@@ -474,10 +473,9 @@ export const migrateCommand = defineCommand({
 		if (remainingBlobs === 0) {
 			p.log.success("All packed and moved!");
 		} else {
-			p.log.warn(
-				`Migration partially complete. ${remainingBlobs} images remaining.`,
+			throw new Error(
+				`Migration incomplete: missing blobs: ${remainingBlobs}. Run pds migrate again.`,
 			);
-			p.log.info("Run 'pds migrate' again to continue.");
 		}
 
 		showNextSteps(pm, pdsDisplayName);

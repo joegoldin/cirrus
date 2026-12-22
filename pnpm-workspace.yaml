@@ -1,5 +1,6 @@
 packages:
   - "packages/*"
+  - "atproto/*"
   - "demos/*"
   - "apps/*"
   - "docs"

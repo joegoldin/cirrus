@@ -17,23 +17,12 @@ import {
 	type CidLink,
 } from "@atcute/cbor";
 import { fromString } from "@atcute/cid";
-import type { CID } from "@atproto/lex-data";
-
-/**
- * Check if a value is an @atproto CID object.
- */
-function isAtprotoCid(value: unknown): value is CID {
-	if (value === null || typeof value !== "object") {
-		return false;
-	}
-	const obj = value as Record<string | symbol, unknown>;
-	return "asCID" in obj && obj[Symbol.toStringTag] === "CID";
-}
+import { isCid, type Cid } from "@atproto/lex-data";
 
 /**
  * Convert @atproto CID to @atcute CidLink.
  */
-function atprotoCidToCidLink(cid: CID): CidLink {
+function atprotoCidToCidLink(cid: Cid): CidLink {
 	return toCidLink(fromString(cid.toString()));
 }
 
@@ -55,7 +44,7 @@ function convertCidsForEncode(value: unknown): unknown {
 	}
 
 	// Convert @atproto CID to @atcute CidLink
-	if (isAtprotoCid(value)) {
+	if (isCid(value)) {
 		return atprotoCidToCidLink(value);
 	}
 

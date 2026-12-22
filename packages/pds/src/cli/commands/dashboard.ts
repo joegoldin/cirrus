@@ -482,12 +482,12 @@ function connectFirehose(
 			ws = new WebSocket(url);
 			ws.binaryType = "arraybuffer";
 
-			ws.onopen = () => {
+			ws.addEventListener("open", () => {
 				state.wsConnected = true;
 				render();
-			};
+			});
 
-			ws.onmessage = (e: MessageEvent) => {
+			ws.addEventListener("message", (e) => {
 				const event = parseFirehoseMessage(
 					new Uint8Array(e.data as ArrayBuffer),
 				);
@@ -517,20 +517,20 @@ function connectFirehose(
 					state.events.length = MAX_EVENTS;
 				}
 				render();
-			};
+			});
 
-			ws.onclose = () => {
+			ws.addEventListener("close", () => {
+				if (closed) return;
 				state.wsConnected = false;
 				render();
-				if (!closed) {
-					reconnectTimer = setTimeout(connect, 3000);
-				}
-			};
+				reconnectTimer = setTimeout(connect, 3000);
+			});
 
-			ws.onerror = () => {
+			ws.addEventListener("error", () => {
+				if (closed) return;
 				state.wsConnected = false;
 				render();
-			};
+			});
 		} catch {
 			// WebSocket may not be available (Node < 22)
 			// Dashboard still works via polling
@@ -544,7 +544,6 @@ function connectFirehose(
 			closed = true;
 			if (reconnectTimer) clearTimeout(reconnectTimer);
 			if (ws) {
-				ws.onclose = null;
 				ws.close();
 			}
 		},
@@ -662,7 +661,9 @@ function renderDashboard(
 		for (const sub of state.subscriberDetails.slice(0, 3)) {
 			const ip = sub.ip ? shortenIP(sub.ip) : "";
 			col2.push(
-				pc.dim(`  ${relativeTime(sub.connectedAt)}  cursor: ${sub.cursor}  ${ip}`),
+				pc.dim(
+					`  ${relativeTime(sub.connectedAt)}  cursor: ${sub.cursor}  ${ip}`,
+				),
 			);
 		}
 	}
@@ -926,14 +927,7 @@ export const dashboardCommand = defineCommand({
 		intervals.push(
 			setInterval(
 				() =>
-					fetchIdentityChecks(
-						client,
-						handle,
-						did,
-						pdsHostname,
-						state,
-						render,
-					),
+					fetchIdentityChecks(client, handle, did, pdsHostname, state, render),
 				15000,
 			),
 		);
@@ -971,8 +965,7 @@ export const dashboardCommand = defineCommand({
 					if (state.accountActive) return;
 					if (awaitingActivateConfirm) {
 						awaitingActivateConfirm = false;
-						if (activateConfirmTimeout)
-							clearTimeout(activateConfirmTimeout);
+						if (activateConfirmTimeout) clearTimeout(activateConfirmTimeout);
 						setStatusMessage(state, "Activating\u2026", render, 10000);
 						try {
 							await client.activateAccount();
@@ -1047,9 +1040,7 @@ export const dashboardCommand = defineCommand({
 					} catch (err) {
 						setStatusMessage(
 							state,
-							pc.red(
-								`\u2717 ${err instanceof Error ? err.message : "Failed"}`,
-							),
+							pc.red(`\u2717 ${err instanceof Error ? err.message : "Failed"}`),
 							render,
 						);
 					}

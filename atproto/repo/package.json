@@ -1,0 +1,26 @@
+{
+	"name": "@atproto/repo",
+	"version": "0.12.2",
+	"private": true,
+	"license": "MIT",
+	"type": "module",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"default": "./dist/index.js"
+		}
+	},
+	"files": [
+		"dist",
+		"LICENSE-MIT.txt"
+	],
+	"dependencies": {
+		"@atproto/car": "0.1.1",
+		"@atproto/common-web": "workspace:*",
+		"@atproto/crypto": "0.5.9",
+		"@atproto/lex-cbor": "0.1.12",
+		"@atproto/lex-data": "0.1.12",
+		"@atproto/syntax": "0.8.0",
+		"zod": "4.6.7"
+	}
+}

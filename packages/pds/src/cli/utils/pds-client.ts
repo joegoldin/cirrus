@@ -175,6 +175,14 @@ export class PDSClient {
 	// Export Operations (Source PDS)
 	// ============================================
 
+	async getLatestCommit(did: string) {
+		return ok(
+			this.client.get("com.atproto.sync.getLatestCommit", {
+				params: { did: did as Did },
+			}),
+		);
+	}
+
 	/**
 	 * Export repository as CAR file
 	 */

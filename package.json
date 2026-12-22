@@ -6,7 +6,7 @@
 	"scripts": {
 		"check": "pnpm run --filter '@getcirrus/*' --filter 'create-pds' --filter 'upgrade-pds' check",
 		"test": "pnpm run --filter '@getcirrus/*' --filter 'create-pds' --filter 'upgrade-pds' test",
-		"build": "pnpm run --filter '@getcirrus/*' --filter 'create-pds' --filter 'upgrade-pds' build",
+		"build": "node atproto/build.mjs && pnpm run --filter '@getcirrus/*' --filter 'create-pds' --filter 'upgrade-pds' build",
 		"format": "prettier --write .",
 		"knip": "knip"
 	},

@@ -1,4 +1,4 @@
-import { CID } from "@atproto/lex-data";
+import { type Cid, parseCid } from "@atproto/lex-data";
 import { BlockMap, type CommitData } from "@atproto/repo";
 import { ReadableBlockstore, type RepoStorage } from "@atproto/repo";
 
@@ -12,8 +12,10 @@ export class SqliteRepoStorage
 	extends ReadableBlockstore
 	implements RepoStorage
 {
-	constructor(private sql: SqlStorage) {
+	private readonly sql: SqlStorage;
+	constructor(private readonly store: DurableObjectStorage) {
 		super();
+		this.sql = store.sql;
 	}
 
 	/**
@@ -89,14 +91,14 @@ export class SqliteRepoStorage
 	/**
 	 * Get the current root CID of the repository.
 	 */
-	async getRoot(): Promise<CID | null> {
+	async getRoot(): Promise<Cid | null> {
 		const rows = this.sql
 			.exec("SELECT root_cid FROM repo_state WHERE id = 1")
 			.toArray();
 		if (rows.length === 0 || !rows[0]?.root_cid) {
 			return null;
 		}
-		return CID.parse(rows[0]!.root_cid as string);
+		return parseCid(rows[0]!.root_cid as string);
 	}
 
 	/**
@@ -112,7 +114,7 @@ export class SqliteRepoStorage
 	/**
 	 * Get the raw bytes for a block by CID.
 	 */
-	async getBytes(cid: CID): Promise<Uint8Array | null> {
+	async getBytes(cid: Cid): Promise<Uint8Array | null> {
 		const rows = this.sql
 			.exec("SELECT bytes FROM blocks WHERE cid = ?", cid.toString())
 			.toArray();
@@ -126,7 +128,7 @@ export class SqliteRepoStorage
 	/**
 	 * Check if a block exists.
 	 */
-	async has(cid: CID): Promise<boolean> {
+	async has(cid: Cid): Promise<boolean> {
 		const rows = this.sql
 			.exec("SELECT 1 FROM blocks WHERE cid = ? LIMIT 1", cid.toString())
 			.toArray();
@@ -136,9 +138,11 @@ export class SqliteRepoStorage
 	/**
 	 * Get multiple blocks at once.
 	 */
-	async getBlocks(cids: CID[]): Promise<{ blocks: BlockMap; missing: CID[] }> {
+	async getBlocks(
+		cids: Iterable<Cid>,
+	): Promise<{ blocks: BlockMap; missing: Cid[] }> {
 		const blocks = new BlockMap();
-		const missing: CID[] = [];
+		const missing: Cid[] = [];
 
 		for (const cid of cids) {
 			const bytes = await this.getBytes(cid);
@@ -155,7 +159,7 @@ export class SqliteRepoStorage
 	/**
 	 * Store a single block.
 	 */
-	async putBlock(cid: CID, block: Uint8Array, rev: string): Promise<void> {
+	async putBlock(cid: Cid, block: Uint8Array, rev: string): Promise<void> {
 		this.sql.exec(
 			"INSERT OR REPLACE INTO blocks (cid, bytes, rev) VALUES (?, ?, ?)",
 			cid.toString(),
@@ -168,26 +172,23 @@ export class SqliteRepoStorage
 	 * Store multiple blocks at once.
 	 */
 	async putMany(blocks: BlockMap, rev: string): Promise<void> {
-		// Access BlockMap's internal map to avoid iterator issues in Workers environment
-		// BlockMap stores data in a Map<string, Uint8Array> internally as 'map' (private field)
-		const internalMap = (blocks as unknown as { map: Map<string, Uint8Array> })
-			.map;
-		if (internalMap) {
-			for (const [cidStr, bytes] of internalMap) {
-				this.sql.exec(
-					"INSERT OR REPLACE INTO blocks (cid, bytes, rev) VALUES (?, ?, ?)",
-					cidStr,
-					bytes,
-					rev,
-				);
-			}
+		this.insertBlocks(blocks, rev);
+	}
+	private insertBlocks(blocks: BlockMap, rev: string): void {
+		for (const { cid, bytes } of blocks) {
+			this.sql.exec(
+				"INSERT OR REPLACE INTO blocks (cid, bytes, rev) VALUES (?, ?, ?)",
+				cid.toString(),
+				bytes,
+				rev,
+			);
 		}
 	}
 
 	/**
 	 * Update the repository root.
 	 */
-	async updateRoot(cid: CID, rev: string): Promise<void> {
+	async updateRoot(cid: Cid, rev: string): Promise<void> {
 		this.sql.exec(
 			"UPDATE repo_state SET root_cid = ?, rev = ? WHERE id = 1",
 			cid.toString(),
@@ -199,35 +200,38 @@ export class SqliteRepoStorage
 	 * Apply a commit atomically: add new blocks, remove old blocks, update root.
 	 */
 	async applyCommit(commit: CommitData): Promise<void> {
-		// Note: Durable Object SQLite doesn't support BEGIN/COMMIT,
-		// but operations within a single DO request are already atomic.
+		this.store.transactionSync(() => this.writeCommit(commit));
+	}
+	private writeCommit(commit: CommitData): void {
+		this.insertBlocks(commit.newBlocks, commit.rev);
+		for (const cid of commit.removedCids)
+			this.sql.exec("DELETE FROM blocks WHERE cid = ?", cid.toString());
+		this.sql.exec(
+			"UPDATE repo_state SET root_cid = ?, rev = ? WHERE id = 1",
+			commit.cid.toString(),
+			commit.rev,
+		);
+	}
 
-		// Access BlockMap's internal map to avoid iterator issues in Workers environment
-		const internalMap = (
-			commit.newBlocks as unknown as { map: Map<string, Uint8Array> }
-		).map;
-		if (internalMap) {
-			for (const [cidStr, bytes] of internalMap) {
-				this.sql.exec(
-					"INSERT OR REPLACE INTO blocks (cid, bytes, rev) VALUES (?, ?, ?)",
-					cidStr,
-					bytes,
-					commit.rev,
-				);
-			}
-		}
-
-		// Remove old blocks - access CidSet's internal set to avoid CID.parse shim issues
-		const removedSet = (commit.removedCids as unknown as { set: Set<string> })
-			.set;
-		if (removedSet) {
-			for (const cidStr of removedSet) {
-				this.sql.exec("DELETE FROM blocks WHERE cid = ?", cidStr);
-			}
-		}
-
-		// Update root
-		await this.updateRoot(commit.cid, commit.rev);
+	// A failed import must not destroy the last usable repository or its indexes.
+	replaceRepo(
+		commit: CommitData,
+		collections: Set<string>,
+		records: Map<string, string[]>,
+	): void {
+		this.store.transactionSync(() => {
+			const state = this.sql
+				.exec("SELECT root_cid, active FROM repo_state WHERE id = 1")
+				.one();
+			if (state.active && state.root_cid)
+				throw new Error("Repository already exists");
+			this.sql.exec(
+				"DELETE FROM blocks; DELETE FROM collections; DELETE FROM record_blob;",
+			);
+			this.writeCommit(commit);
+			for (const collection of collections) this.addCollection(collection);
+			for (const [uri, cids] of records) this.addRecordBlobs(uri, cids);
+		});
 	}
 
 	/**

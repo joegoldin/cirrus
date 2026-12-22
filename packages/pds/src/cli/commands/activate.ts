@@ -1,6 +1,7 @@
 /**
  * Activate account command - enables writes after migration
  */
+import { PlcDirectoryClient } from "../utils/plc-client.js";
 import { defineCommand } from "citty";
 import * as p from "@clack/prompts";
 import type { Did } from "@atcute/lexicons";
@@ -265,43 +266,30 @@ export const activateCommand = defineCommand({
 		}
 		console.log("");
 
-		const hasFailures = checks.some((c) => !c.ok);
-
-		// Handle failures
-		if (hasFailures) {
-			p.log.warn(
-				pc.yellow("Some checks failed. Activating now may cause issues."),
-			);
-			p.log.info("");
-
-			if (skipConfirm) {
-				p.log.info("Proceeding anyway (--yes flag)");
-			} else {
-				const proceed = await p.confirm({
-					message: "Proceed with activation anyway?",
-					initialValue: false,
-				});
-
-				if (p.isCancel(proceed) || !proceed) {
-					p.cancel("Activation cancelled. Fix the issues above and try again.");
-					process.exit(0);
-				}
-			}
-		} else {
-			// All checks passed
-			if (!skipConfirm) {
-				const confirm = await p.confirm({
-					message: "Activate account?",
-					initialValue: true,
-				});
-
-				if (p.isCancel(confirm) || !confirm) {
-					p.cancel("Activation cancelled.");
-					process.exit(0);
-				}
+		if (checks.some((c) => !c.ok))
+			throw new Error("Activation cancelled. Fix the failed checks first.");
+		if (!skipConfirm) {
+			const confirm = await p.confirm({
+				message: "Activate account?",
+				initialValue: true,
+			});
+			if (p.isCancel(confirm) || !confirm) {
+				p.cancel("Activation cancelled.");
+				return;
 			}
 		}
 
+		if (did.startsWith("did:plc:")) {
+			const latest = await new PlcDirectoryClient().getLatestOperation(did);
+			const key = (await client.getRecommendedDidCredentials())
+				.verificationMethods.atproto;
+			if (
+				!key ||
+				latest?.operation.type !== "plc_operation" ||
+				latest.operation.verificationMethods.atproto !== key
+			)
+				throw new Error("PLC signing key does not match the PDS");
+		}
 		// Activate
 		spinner.start("Activating account...");
 		try {
@@ -349,42 +337,7 @@ export const activateCommand = defineCommand({
 		p.log.success("Welcome to the Atmosphere! 🦋");
 		p.log.info("Your account is now live and accepting writes.");
 
-		// Offer to emit identity if checks passed
-		if (!hasFailures) {
-			p.log.info("");
-			let shouldEmit = skipConfirm;
-			if (!skipConfirm) {
-				const emitConfirm = await p.confirm({
-					message: "Emit identity event to notify relays?",
-					initialValue: true,
-				});
-				shouldEmit = !p.isCancel(emitConfirm) && emitConfirm;
-			}
-
-			if (shouldEmit) {
-				spinner.start("Emitting identity event...");
-				try {
-					const result = await client.emitIdentity();
-					spinner.stop(`Identity event emitted (seq: ${result.seq})`);
-				} catch (err) {
-					spinner.stop("Failed to emit identity event");
-					p.log.warn(
-						err instanceof Error ? err.message : "Could not emit identity",
-					);
-					p.log.info("You can try again later with: pds emit-identity");
-				}
-			} else {
-				p.log.info("To notify relays later, run: pds emit-identity");
-			}
-		} else {
-			p.log.info("");
-			p.log.info(
-				"Some checks failed, so identity was not emitted automatically.",
-			);
-			p.log.info("Once your handle and DID are configured correctly, run:");
-			p.log.info("  pds emit-identity");
-		}
-
+		// activateAccount already emitted #account, #identity and #sync.
 		p.outro("All set!");
 	},
 });

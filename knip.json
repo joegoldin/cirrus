@@ -7,6 +7,7 @@
 	},
 	"tags": ["-lintignore"],
 	"ignoreDependencies": ["cloudflare"],
+	"ignoreWorkspaces": ["atproto/*"],
 	"workspaces": {
 		".": {
 			"ignoreDependencies": ["@changesets/cli"]

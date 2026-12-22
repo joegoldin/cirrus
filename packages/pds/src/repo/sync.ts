@@ -1,4 +1,4 @@
-import { CID } from "@atproto/lex-data";
+import { parseCid } from "@atproto/lex-data";
 import {
 	BlockMap,
 	blocksToCarFile,
@@ -33,7 +33,7 @@ export async function getRepoCar(
 	async function* blocks(): AsyncGenerator<CarBlock> {
 		for (const row of cursor) {
 			yield {
-				cid: CID.parse(row.cid as string),
+				cid: parseCid(row.cid as string),
 				bytes: new Uint8Array(row.bytes as ArrayBuffer),
 			};
 		}
@@ -74,7 +74,7 @@ export async function getBlocksCar(
 	// Get requested blocks
 	const blocks = new BlockMap();
 	for (const cidStr of cids) {
-		const cid = CID.parse(cidStr);
+		const cid = parseCid(cidStr);
 		const bytes = await storage.getBytes(cid);
 		if (bytes) {
 			blocks.set(cid, bytes);

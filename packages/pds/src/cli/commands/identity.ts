@@ -10,6 +10,8 @@
  *    signing key, rotation keys and handle
  * 4. Submits the signed operation to the PLC directory
  */
+import { isDeepStrictEqual } from "node:util";
+import { assertMigrationReady } from "../utils/cutover.js";
 import { defineCommand } from "citty";
 import * as p from "@clack/prompts";
 import pc from "picocolors";
@@ -24,7 +26,6 @@ import {
 	getDomain,
 	detectPackageManager,
 	formatCommand,
-	promptText,
 	promptConfirm,
 } from "../utils/cli-helpers.js";
 import {
@@ -217,7 +218,7 @@ export const identityCommand = defineCommand({
 
 		// The new handle is written to the PLC directory below, so make sure it
 		// verifies first; otherwise apps show it as invalid after the move
-		if (currentHandle !== handle) {
+		{
 			spinner.start(`Checking ${handle} resolves to your DID...`);
 			const handleCheck = await checkHandleResolutionDetailed(
 				targetClient,
@@ -250,17 +251,7 @@ export const identityCommand = defineCommand({
 					),
 					"Handle not verified",
 				);
-				const proceed = await promptConfirm({
-					message:
-						"Continue anyway? Apps will show your handle as invalid until it resolves.",
-					initialValue: false,
-				});
-				if (!proceed) {
-					p.outro(
-						"Identity update cancelled. Set up your handle, then run this again.",
-					);
-					process.exit(0);
-				}
+				throw new Error("Verify the handle before changing your identity.");
 			}
 		}
 
@@ -289,6 +280,8 @@ export const identityCommand = defineCommand({
 		const sourceClient = new PDSClient(sourcePdsUrl);
 		try {
 			const session = await sourceClient.createSession(did, password);
+			if (session.did !== did) throw new Error("Wrong source account");
+			sourceClient.setAuthToken(session.accessJwt);
 			sourcePdsClient.setAuthToken(session.accessJwt);
 			spinner.stop("Authenticated");
 		} catch (err) {
@@ -302,11 +295,14 @@ export const identityCommand = defineCommand({
 			sourcePdsKeys = (await sourcePdsClient.getRecommendedDidCredentials())
 				.rotationKeys;
 		} catch {
-			p.log.warn(
-				`Couldn't ask ${sourceDisplayName} which rotation keys it holds.`,
+			throw new Error(
+				`Cannot confirm which rotation keys ${sourceDisplayName} holds.`,
 			);
 		}
 
+		const sourceKey = current.operation.verificationMethods.atproto;
+		if (!sourceKey) throw new Error("Source signing key missing");
+		await assertMigrationReady(sourceClient, targetClient, did, sourceKey);
 		let choice: RotationKeyChoice;
 		try {
 			choice = await chooseRotationKeys({
@@ -324,6 +320,16 @@ export const identityCommand = defineCommand({
 			process.exit(1);
 		}
 
+		if (
+			choice.rotationKeys.length < 2 ||
+			choice.rotationKeys.at(-1) !== pdsKey ||
+			!choice.rotationKeys.some(
+				(key) => key !== pdsKey && !sourcePdsKeys?.includes(key),
+			)
+		)
+			throw new Error(
+				"Back up a higher-priority recovery key before migrating.",
+			);
 		// Show what we're about to do
 		p.note(
 			brightNote([
@@ -345,7 +351,7 @@ export const identityCommand = defineCommand({
 
 		const proceed = await promptConfirm({
 			message: "Update your identity?",
-			initialValue: true,
+			initialValue: false,
 		});
 		if (!proceed) {
 			p.outro("Identity update cancelled.");
@@ -374,9 +380,8 @@ export const identityCommand = defineCommand({
 			p.log.info("");
 
 			// Get token from user
-			token = await promptText({
+			const code = await p.password({
 				message: "Enter the confirmation code from your email:",
-				placeholder: "XXXXX-XXXXX",
 				validate: (v) => {
 					if (!v || v.trim().length < 5) {
 						return "Please enter the confirmation code";
@@ -384,22 +389,26 @@ export const identityCommand = defineCommand({
 					return undefined;
 				},
 			});
+			if (p.isCancel(code)) return;
+			token = code;
 		}
 
 		// Sign the PLC operation via source PDS
 		spinner.start("Signing identity update...");
+		const verificationMethods = {
+			...current.operation.verificationMethods,
+			atproto: pdsKey,
+		};
+		const services = {
+			...current.operation.services,
+			atproto_pds: { type: "AtprotoPersonalDataServer", endpoint: targetUrl },
+		};
 		const signResult = await sourcePdsClient.signPlcOperation(token.trim(), {
 			rotationKeys: choice.rotationKeys,
 			alsoKnownAs,
-			verificationMethods: { atproto: pdsKey },
-			services: {
-				atproto_pds: {
-					type: "AtprotoPersonalDataServer",
-					endpoint: targetUrl,
-				},
-			},
+			verificationMethods,
+			services,
 		});
-
 		if (!signResult.success || !signResult.signedOperation) {
 			spinner.stop("Failed to sign operation");
 			p.log.error(signResult.error ?? "Could not sign PLC operation");
@@ -433,6 +442,15 @@ export const identityCommand = defineCommand({
 			process.exit(1);
 		}
 
+		if (
+			signed.type !== "plc_operation" ||
+			signed.prev !== current.cid ||
+			!isDeepStrictEqual(signed.verificationMethods, verificationMethods) ||
+			!isDeepStrictEqual(signed.services, services)
+		)
+			throw new Error("Unexpected signed PLC operation; nothing submitted.");
+		// Recheck after the interactive prompts: another client may have written in the meantime.
+		await assertMigrationReady(sourceClient, targetClient, did, sourceKey);
 		// Submit to PLC directory
 		spinner.start("Submitting to PLC directory...");
 		const submitResult = await plcClient.submitOperation(did, signed);
@@ -456,9 +474,12 @@ export const identityCommand = defineCommand({
 			plcClient,
 			did,
 			choice.rotationKeys,
-		).catch(() => undefined);
+		);
 
-		if (newPdsEndpoint?.replace(/\/$/, "") === targetEndpoint && !keyMismatch) {
+		if (
+			newPdsEndpoint?.replace(/\/$/, "") === targetEndpoint &&
+			keyMismatch === null
+		) {
 			spinner.stop("Verified! DID now points to new PDS");
 		} else {
 			spinner.stop("Update submitted (verification pending)");
@@ -471,6 +492,9 @@ export const identityCommand = defineCommand({
 					`Check them with: ${formatCommand(pm, "pds", "rotation-keys")}`,
 				);
 			}
+			throw new Error(
+				"PLC update submitted. Verify the new DID before activation.",
+			);
 		}
 
 		// Success!

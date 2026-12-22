@@ -6,6 +6,7 @@
  * through the existing session system.
  */
 
+import { ensureValidNsid } from "@atproto/syntax";
 import { Hono } from "hono";
 import { waitUntil } from "cloudflare:workers";
 import {
@@ -83,6 +84,7 @@ function createCachedPermissionSetResolver(
 		if (existing) return existing;
 		const p = (async () => {
 			try {
+				ensureValidNsid(nsid);
 				const fresh = await network.resolve(nsid);
 				if (fresh)
 					await accountDO

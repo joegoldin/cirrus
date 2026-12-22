@@ -1,5 +1,5 @@
 import { encode as cborEncode, decode as cborDecode } from "../cbor-compat";
-import { CID } from "@atproto/lex-data";
+import type { Cid } from "@atproto/lex-data";
 import { blocksToCarFile, BlockMap } from "@atproto/repo";
 import type { RecordWriteOp } from "@atproto/repo";
 
@@ -11,13 +11,13 @@ export interface CommitEvent {
 	rebase: boolean;
 	tooBig: boolean;
 	repo: string;
-	commit: CID;
+	commit: Cid;
 	rev: string;
 	since: string | null;
-	prevData: CID | null;
+	prevData: Cid | null;
 	blocks: Uint8Array;
 	ops: RepoOp[];
-	blobs: CID[];
+	blobs: Cid[];
 	time: string;
 }
 
@@ -68,8 +68,8 @@ export interface AccountEvent {
 export interface RepoOp {
 	action: "create" | "update" | "delete";
 	path: string;
-	cid: CID | null;
-	prev?: CID;
+	cid: Cid | null;
+	prev?: Cid;
 }
 
 /**
@@ -128,13 +128,13 @@ export type SeqEvent =
  */
 export interface CommitData {
 	did: string;
-	commit: CID;
+	commit: Cid;
 	rev: string;
 	since: string | null;
-	prevData: CID | null;
+	prevData: Cid | null;
 	newBlocks: BlockMap;
 	relevantBlocks: BlockMap;
-	ops: Array<RecordWriteOp & { cid?: CID | null; prev?: CID }>;
+	ops: Array<RecordWriteOp & { cid?: Cid | null; prev?: Cid }>;
 }
 
 /**
@@ -143,7 +143,7 @@ export interface CommitData {
 export interface SyncEventData {
 	did: string;
 	rev: string;
-	cid: CID;
+	cid: Cid;
 	blocks: BlockMap;
 }
 
@@ -167,8 +167,8 @@ export class Sequencer {
 		// MST covering proof for the touched paths so consumers can invert
 		// the MST and verify the commit without re-fetching the repo.
 		const blocksToSend = new BlockMap();
-		blocksToSend.addMap(data.newBlocks);
-		blocksToSend.addMap(data.relevantBlocks);
+		blocksToSend.addBlocks(data.newBlocks);
+		blocksToSend.addBlocks(data.relevantBlocks);
 
 		const carBytes = await blocksToCarFile(data.commit, blocksToSend);
 		const time = new Date().toISOString();
@@ -184,7 +184,7 @@ export class Sequencer {
 				const out: RepoOp = {
 					action: op.action as "create" | "update" | "delete",
 					path: `${op.collection}/${op.rkey}`,
-					cid: ("cid" in op && op.cid ? op.cid : null) as CID | null,
+					cid: ("cid" in op && op.cid ? op.cid : null) as Cid | null,
 				};
 				if (op.prev) out.prev = op.prev;
 				return out;
