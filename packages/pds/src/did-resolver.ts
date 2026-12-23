@@ -26,13 +26,21 @@ export interface DidResolverOpts {
 // Re-export DidDocument for consumers
 export type { DidDocument };
 
-/**
- * Wrapper that always uses globalThis.fetch so it can be mocked in tests.
- * @atcute resolvers capture the fetch reference at construction time,
- * so we need this indirection to allow test mocking.
- */
-const stubbableFetch: typeof fetch = (input, init) =>
-	globalThis.fetch(input, init);
+// @atcute accepts DID JSON-LD and plain JSON but not the DID JSON media
+// type served by Tangled. Adapt only the header so its bounded streaming
+// parser, redirect checks and document validation still apply.
+const fetchDidDocument: typeof fetch = async (input, init) => {
+	const headers = new Headers(init?.headers);
+	headers.append("Accept", "application/did+json");
+	const response = await globalThis.fetch(input, { ...init, headers });
+	const type = response.headers.get("Content-Type")?.split(";", 1)[0];
+	if (!response.ok || type?.trim().toLowerCase() !== "application/did+json") {
+		return response;
+	}
+	const normalized = new Response(response.body, response);
+	normalized.headers.set("Content-Type", "application/json");
+	return normalized;
+};
 
 export class DidResolver {
 	private resolver: CompositeDidDocumentResolver<"plc" | "web">;
@@ -47,10 +55,10 @@ export class DidResolver {
 			methods: {
 				plc: new PlcDidDocumentResolver({
 					apiUrl: opts.plcUrl ?? PLC_DIRECTORY,
-					fetch: stubbableFetch,
+					fetch: fetchDidDocument,
 				}),
 				web: new WebDidDocumentResolver({
-					fetch: stubbableFetch,
+					fetch: fetchDidDocument,
 				}),
 			},
 		});
